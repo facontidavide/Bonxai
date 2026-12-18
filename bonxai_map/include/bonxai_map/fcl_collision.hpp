@@ -13,17 +13,20 @@
 // with a shape iff some occupied cube intersects the shape. The queries below are exact up to the
 // tolerance of FCL's narrow phase, in two steps:
 //
-//  1. Candidates. The shape lies inside its world AABB, so a cube that does not intersect the AABB
+//  1. Candidates. The shape lies inside its world AABB (computed here from the geometry and the
+//     current transform, not FCL's cached one), so a cube that does not intersect the AABB
 //     cannot intersect the shape. Only the cells whose cube touches the AABB are visited (walking
 //     the leaf blocks that overlap the AABB, not the whole grid). The range is widened by one cell
 //     on each side, so a rounding error at a cell border can add a candidate but never drop one.
-//  2. Narrow phase. fcl::collide / fcl::distance between the shape and one fcl::Box of the cell size.
+//  2. Narrow phase. fcl::collide / fcl::distance between the shape and one fcl::Box of the cell
+//  size.
 //
-// So there is no false negative from the pruning, and a false positive can only come from the
-// narrow phase tolerance. Distance: if the shape is at distance d from some cube, that cube touches
-// the AABB inflated by d (each coordinate of a point at distance d from the shape is within d of the
-// AABB). The search inflates the AABB by r, 2r, 4r ... and stops at the first radius for which the
-// closest candidate is at distance <= r: no cube outside the inflated AABB can be closer.
+// So the pruning drops no cell that touches the shape. The narrow phase decides near-touching
+// cases within its tolerance (GJK, about 1e-6 by default), in either direction. Distance: if the
+// shape is at distance d from some cube, that cube touches the AABB inflated by d (each coordinate
+// of a point at distance d from the shape is within d of the AABB). The search inflates the AABB by
+// r, 2r, 4r ... and stops at the first radius for which the closest candidate is at distance <= r:
+// no cube outside the inflated AABB can be closer.
 
 #include <fcl/fcl.h>
 
@@ -66,8 +69,7 @@ bool ForEachCandidate(
   const int64_t block = int64_t(1) << lb;
 
   auto in_range = [&](int32_t x, int32_t y, int32_t z) {
-    return x >= cmin.x && x <= cmax.x && y >= cmin.y && y <= cmax.y && z >= cmin.z &&
-           z <= cmax.z;
+    return x >= cmin.x && x <= cmax.x && y >= cmin.y && y <= cmax.y && z >= cmin.z && z <= cmax.z;
   };
 
   // blocks to look up; if the box is larger than the occupied space, scan the grid instead
@@ -124,6 +126,22 @@ inline fcl::Transform3<S> CellTransform(const CoordT& c, double res) {
   return tf;
 }
 
+/// The world AABB of the object, from its geometry and its transform now, as FCL's computeAABB()
+/// does. object.getAABB() is a cache: after setTransform() without computeAABB() it is the box of
+/// the old pose, and the pruning would then drop the cells the object really touches.
+/// For a rotation the box is that of the bounding sphere, which holds for any rotation.
+template <typename S>
+inline fcl::AABB<S> WorldAABB(const fcl::CollisionObject<S>& object) {
+  const fcl::CollisionGeometry<S>& geometry = *object.collisionGeometry();
+  const fcl::Transform3<S>& tf = object.getTransform();
+  if (tf.linear().isIdentity()) {
+    return fcl::translate(geometry.aabb_local, fcl::Vector3<S>(tf.translation()));
+  }
+  const fcl::Vector3<S> center = tf * geometry.aabb_center;
+  const fcl::Vector3<S> delta = fcl::Vector3<S>::Constant(geometry.aabb_radius);
+  return fcl::AABB<S>(center - delta, center + delta);
+}
+
 /// True iff an occupied cell intersects the object. `occupied(const DataT&)` says which cells
 /// count (ProbabilisticMap: probability above the threshold); omit it for a BinaryVoxelGrid.
 template <typename S, typename DataT, typename Shape, typename Pred = AllOccupied>
@@ -131,7 +149,7 @@ bool Collide(
     const VoxelGrid<DataT, Shape>& grid, const fcl::CollisionObject<S>& object,
     const Pred& occupied = Pred()) {
   const double res = grid.voxelSize();
-  const fcl::AABB<S> box = object.getAABB();
+  const fcl::AABB<S> box = WorldAABB(object);
   const S edge = static_cast<S>(res);
   const fcl::Box<S> cube(edge, edge, edge);
   fcl::CollisionRequest<S> request;  // one contact is enough: the first hit stops the walk
@@ -159,7 +177,7 @@ S Distance(
     return S(0);
   }
   const double res = grid.voxelSize();
-  const fcl::AABB<S> box = object.getAABB();
+  const fcl::AABB<S> box = WorldAABB(object);
   const S edge = static_cast<S>(res);
   const fcl::Box<S> cube(edge, edge, edge);
   fcl::DistanceRequest<S> request;
