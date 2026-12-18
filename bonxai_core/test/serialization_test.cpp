@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <sstream>
 #include <vector>
 
@@ -133,4 +134,60 @@ TEST(Serialization, AnEmptyGridRoundTrips) {
   std::istringstream input(ToString(grid), std::ios::binary);
   auto restored = Bonxai::Deserialize<int>(input, ReadHeader(input));
   EXPECT_EQ(restored.activeCellsCount(), 0u);
+}
+
+namespace {
+std::string ReadHeaderLine(std::istream& input) {
+  std::string header;
+  std::getline(input, header);
+  return header;
+}
+
+namespace a_namespace_with_a_long_name_to_push_the_header_past_256_bytes_and_then_some_more::and_another_nested_one_that_goes_on_and_on_and_on {
+struct AStructWhoseNameKeepsGoingAndGoingAndGoingAndGoingAndGoingAndGoingAndGoingAndGoing {
+  int value;
+};
+}  // namespace a_namespace_with_a_long_name_to_push_the_header_past_256_bytes_and_then_some_more::and_another_nested_one_that_goes_on_and_on_and_on
+}  // namespace
+
+// The header is "Bonxai::VoxelGrid<type,inner,leaf>(resolution)": a comma in the type name
+// moved every field, and std::array<float, 3> could not be read back.
+TEST(Serialization, ATypeNameWithCommasRoundTrips) {
+  using Cell = std::array<float, 3>;
+  Bonxai::VoxelGrid<Cell> grid(0.1);
+  grid.createAccessor().setValue({1, -2, 3}, Cell{1.f, 2.f, 3.f});
+
+  std::istringstream input(ToString(grid), std::ios::binary);
+  const auto info = Bonxai::GetHeaderInfo(ReadHeaderLine(input));
+  EXPECT_EQ(info.inner_bits, 2);
+  EXPECT_EQ(info.leaf_bits, 3);
+  auto restored = Bonxai::Deserialize<Cell>(input, info);
+  const Cell* value = restored.createConstAccessor().value({1, -2, 3});
+  ASSERT_NE(value, nullptr);
+  EXPECT_EQ((*value)[2], 3.f);
+}
+
+// The header went through sprintf into a char[256]: a long type name overflowed the stack.
+TEST(Serialization, ALongTypeNameFitsTheHeader) {
+  using Cell = a_namespace_with_a_long_name_to_push_the_header_past_256_bytes_and_then_some_more::
+      and_another_nested_one_that_goes_on_and_on_and_on::
+          AStructWhoseNameKeepsGoingAndGoingAndGoingAndGoingAndGoingAndGoingAndGoingAndGoing;
+  Bonxai::VoxelGrid<Cell> grid(0.1);
+  grid.createAccessor().setValue({1, 2, 3}, Cell{42});
+
+  std::istringstream input(ToString(grid), std::ios::binary);
+  const std::string header = ReadHeaderLine(input);
+  EXPECT_GT(header.size(), 256u);
+  auto restored = Bonxai::Deserialize<Cell>(input, Bonxai::GetHeaderInfo(header));
+  const Cell* value = restored.createConstAccessor().value({1, 2, 3});
+  ASSERT_NE(value, nullptr);
+  EXPECT_EQ(value->value, 42);
+}
+
+TEST(Serialization, AMalformedHeaderThrows) {
+  for (const char* header :
+       {"", "Bonxai::VoxelGrid<", "Bonxai::VoxelGrid<int>", "Bonxai::VoxelGrid<int,2,3>",
+        "Bonxai::VoxelGrid<int,2,3>(", "Bonxai::VoxelGrid<int,2>(0.1)", "Bonxai::VoxelGrid<,2,3>(0.1)x"}) {
+    EXPECT_ANY_THROW(Bonxai::GetHeaderInfo(header)) << header;
+  }
 }
