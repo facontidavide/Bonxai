@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <cstdio>
 #include <limits>
 #include <map>
 #include <memory>
@@ -601,4 +603,26 @@ TEST(VoxelGrid, AVoxelSizeThatIsNotPositiveAndFiniteIsRejected) {
     EXPECT_THROW(Bonxai::VoxelGrid<int> grid(bad), std::runtime_error) << bad;
   }
   EXPECT_NO_THROW(Bonxai::VoxelGrid<int> grid(1e-6));
+}
+
+// The accepted voxel sizes are [r_min, DBL_MAX], r_min the smallest double whose inverse is finite
+// (a subnormal, about 5.6e-309). Below it 1/r is infinite and the origin maps to NaN.
+TEST(VoxelGrid, AVoxelSizeWhoseInverseIsNotFiniteIsRejected) {
+  double r_min = 1.0 / std::numeric_limits<double>::max();
+  while (std::isfinite(1.0 / std::nextafter(r_min, 0.0))) {
+    r_min = std::nextafter(r_min, 0.0);
+  }
+  while (!std::isfinite(1.0 / r_min)) {
+    r_min = std::nextafter(r_min, 1.0);
+  }
+  const double below = std::nextafter(r_min, 0.0);
+  ASSERT_TRUE(std::isfinite(1.0 / r_min));
+  ASSERT_FALSE(std::isfinite(1.0 / below));
+  EXPECT_NO_THROW(Bonxai::VoxelGrid<int> grid(r_min)) << r_min;
+  EXPECT_THROW(Bonxai::VoxelGrid<int> grid(below), std::runtime_error) << below;
+  EXPECT_THROW(Bonxai::VoxelGrid<int> grid(1e-310), std::runtime_error);
+  EXPECT_THROW(Bonxai::VoxelGrid<int> grid(std::numeric_limits<double>::denorm_min()), std::runtime_error);
+  EXPECT_NO_THROW(Bonxai::VoxelGrid<int> grid(std::numeric_limits<double>::min()));
+  EXPECT_NO_THROW(Bonxai::VoxelGrid<int> grid(std::numeric_limits<double>::max()));
+  std::printf("smallest accepted voxel size: %.17g (%a)\n", r_min, r_min);
 }
