@@ -6,6 +6,13 @@ namespace Bonxai {
 
 const int32_t ProbabilisticMap::UnknownProbability = ProbabilisticMap::logods(0.5f);
 
+ProbabilisticMap::ProbabilisticMap(ProbabilisticMap&& other)
+    : _grid(std::move(other._grid)),
+      _options(other._options),
+      _ray_targets(std::move(other._ray_targets)),
+      _traversed_cells(std::move(other._traversed_cells)),
+      _accessor(_grid.createAccessor()) {}
+
 VoxelGrid<ProbabilisticMap::CellT>& ProbabilisticMap::grid() {
   return _grid;
 }

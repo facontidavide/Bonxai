@@ -136,3 +136,19 @@ TEST(ProbabilisticMap, MaxRangePointsCarveWithoutHit) {
   EXPECT_EQ(cellLog(map, 5, 0, 0), kMissLog);   // along the ray
   EXPECT_EQ(cellLog(map, 20, 0, 0), ProbabilisticMap::UnknownProbability);
 }
+
+// A moved map used to keep an accessor on the grid it was moved from: its hits went there.
+TEST(ProbabilisticMap, MovedMapWritesToItsOwnGrid) {
+  ProbabilisticMap a(0.1);
+  ProbabilisticMap b(std::move(a));
+  std::vector<Bonxai::Point3D> points = {{1.05, 1.05, 1.05}, {2.05, 2.05, 2.05}};
+  b.insertPointCloud(points, Bonxai::Point3D{0.05, 0.05, 0.05}, 50.0);
+
+  std::vector<CoordT> occupied;
+  b.getOccupiedVoxels(occupied);
+  EXPECT_EQ(occupied.size(), 2u);
+  EXPECT_TRUE(b.isOccupied(b.grid().posToCoord(1.05, 1.05, 1.05)));
+  std::vector<CoordT> old;
+  a.getOccupiedVoxels(old);
+  EXPECT_TRUE(old.empty());
+}
