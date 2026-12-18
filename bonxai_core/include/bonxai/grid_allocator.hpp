@@ -12,6 +12,7 @@
 #include <cassert>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <stdexcept>
 
 #include "mask.hpp"
@@ -52,7 +53,12 @@ class GridBlockAllocator {
     std::shared_ptr<State> state;
     // not a std::vector: resize() would memset the whole chunk, and no cell is
     // read before it is written
-    std::unique_ptr<char[]> data;
+    struct AlignedDelete {
+      void operator()(char* p) const {
+        ::operator delete[](p, std::align_val_t(alignof(DataT)));
+      }
+    };
+    std::unique_ptr<char[], AlignedDelete> data;
   };
 
   /// Gives a block back to the pool. A concrete type rather than a
@@ -175,7 +181,9 @@ inline size_t GridBlockAllocator<DataT>::memUsage() const {
 template <typename DataT>
 inline void GridBlockAllocator<DataT>::addNewChunk() {
   auto chunk = std::make_shared<Chunk>(state_);
-  chunk->data.reset(new char[blocks_per_chunk * block_bytes_]);
+  // aligned for DataT: the default alignment of new is 16, which an alignas(32) cell needs more of
+  chunk->data.reset(static_cast<char*>(
+      ::operator new[](blocks_per_chunk * block_bytes_, std::align_val_t(alignof(DataT)))));
   chunks_.push_back(chunk);
   capacity_ += blocks_per_chunk;
 }
