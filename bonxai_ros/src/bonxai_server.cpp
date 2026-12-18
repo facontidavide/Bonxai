@@ -251,7 +251,7 @@ void BonxaiServer::publishAll(const rclcpp::Time& rostime) {
     cloud.header.frame_id = world_frame_id_;
     cloud.header.stamp = rostime;
     point_cloud_pub_->publish(cloud);
-    RCLCPP_WARN(get_logger(), "Published occupancy grid with %ld voxels", pcl_cloud.points.size());
+    RCLCPP_DEBUG(get_logger(), "Published occupancy grid with %ld voxels", pcl_cloud.points.size());
   }
 }
 
