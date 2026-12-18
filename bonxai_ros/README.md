@@ -65,6 +65,12 @@ Incoming 3D point cloud for scan integration. You need to remap this topic to yo
 
 The centers of all occupied voxels as point cloud, useful for visualization. For an accurate visualization, manually change the pointcloud size in Rviz2 to the respective voxel resolution.
 
+`bonxai_markers (visualization_msgs/msg/MarkerArray)`
+
+Only with the parameter `publish_markers`. The same voxels as `CUBE_LIST` markers, each cube with the edge of the
+voxel size, so RViz2 draws them as they are with the plugin-free `MarkerArray` display. The first marker deletes the
+previous ones; the voxels are split in markers of at most `marker_max_points` cubes.
+
 ## 3.1.3 Parameters
 
 `~reset (std_srvs/srv/Empty)`
@@ -100,6 +106,10 @@ Minimum and maximum probability for clamping when dynamically building a map
 `~latch (bool, default: True for a static map, false if no initial map is given)`
 
 Whether topics are published latched or only once per change. For maximum performance when building a map (with frequent updates), set to false. When set to true, on every map change all topics and visualizations will be created.
+
+`~publish_markers (bool, default: false)`
+
+Also publish `bonxai_markers`. `~marker_max_points (int, default: 100000)` is the number of cubes in one marker.
 
 `~point_cloud_[min|max]_z (float, default: -/+ infinity)`
 

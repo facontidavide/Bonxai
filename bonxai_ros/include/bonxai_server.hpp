@@ -15,6 +15,7 @@
 #include "bonxai/bonxai.hpp"
 #include "bonxai_map/pcl_utils.hpp"
 #include "bonxai_map/probabilistic_map.hpp"
+#include "bonxai_markers.hpp"
 #if __has_include("message_filters/subscriber.hpp")
 #include "message_filters/subscriber.hpp"
 #else
@@ -74,6 +75,8 @@ class BonxaiServer : public rclcpp::Node {
       const std::vector<rclcpp::Parameter>& parameters);
 
   rclcpp::Publisher<PointCloud2>::SharedPtr point_cloud_pub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
+  size_t marker_max_points_;
   message_filters::Subscriber<PointCloud2> point_cloud_sub_;
   std::shared_ptr<tf2_ros::MessageFilter<PointCloud2>> tf_point_cloud_sub_;
   // rclcpp::Service<BBoxSrv>::SharedPtr clear_bbox_srv_;
