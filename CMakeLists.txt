@@ -25,6 +25,7 @@ find_package(PCL QUIET COMPONENTS common filters io)
 
 find_package(benchmark QUIET)
 find_package(octomap QUIET)
+find_package(fcl QUIET)
 find_package(LZ4 QUIET)
 find_package(Eigen3 QUIET)
 

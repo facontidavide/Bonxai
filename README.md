@@ -157,7 +157,7 @@ use multi-threading, but each thread should have its own `accessor`.
 - [x] full implementation of the Octomap algorithm (ray casting + probability map).
 - [x] integration with ROS 2.
 - [ ] RViz2 visualization messages.
-- [ ] integration with [FCL](https://github.com/flexible-collision-library/fcl) for collision detection (?)
+- [x] integration with [FCL](https://github.com/flexible-collision-library/fcl) for collision detection: `bonxai_map/fcl_collision.hpp` (optional, header only)
 
 # Frequently Asked Questions
 
