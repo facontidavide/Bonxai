@@ -103,6 +103,10 @@ class ProbabilisticMap {
 
   ProbabilisticMap(double resolution);
 
+  /// The accessor keeps a reference to the grid, so a defaulted move would leave the new map
+  /// writing its hits into the grid it was moved from.
+  ProbabilisticMap(ProbabilisticMap&& other);
+
   [[nodiscard]] VoxelGrid<CellT>& grid();
 
   [[nodiscard]] const VoxelGrid<CellT>& grid() const;
