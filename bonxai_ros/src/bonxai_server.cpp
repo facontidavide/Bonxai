@@ -118,6 +118,13 @@ BonxaiServer::BonxaiServer(const rclcpp::NodeOptions& node_options)
   auto qos = latched_topics_ ? rclcpp::QoS{1}.transient_local() : rclcpp::QoS{1};
   point_cloud_pub_ = create_publisher<PointCloud2>("bonxai_point_cloud_centers", qos);
 
+  // The same voxels as CUBE_LIST markers: RViz2 draws them with the voxel size, as they are
+  if (declare_parameter("publish_markers", false)) {
+    marker_max_points_ = static_cast<size_t>(
+        std::max<int64_t>(declare_parameter("marker_max_points", int64_t(100000)), 1));
+    marker_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("bonxai_markers", qos);
+  }
+
   tf2_buffer_ = std::make_shared<tf2_ros::Buffer>(get_clock());
   auto timer_interface = std::make_shared<tf2_ros::CreateTimerROS>(
       this->get_node_base_interface(), this->get_node_timers_interface());
@@ -236,6 +243,32 @@ void BonxaiServer::publishAll(const rclcpp::Time& rostime) {
                               0);
 
   // init pointcloud for occupied space:
+  const bool publish_markers =
+      marker_pub_ &&
+      (latched_topics_ ||
+       marker_pub_->get_subscription_count() + marker_pub_->get_intra_process_subscription_count() >
+           0);
+
+  if (publish_markers) {
+    std::vector<geometry_msgs::msg::Point> centres;
+    for (const auto& voxel : bonxai_result) {
+      if (voxel.z() >= occupancy_min_z_ && voxel.z() <= occupancy_max_z_) {
+        geometry_msgs::msg::Point p;
+        p.x = voxel.x();
+        p.y = voxel.y();
+        p.z = voxel.z();
+        centres.push_back(p);
+      }
+    }
+    std_msgs::msg::ColorRGBA color;
+    color.r = 0.2f;
+    color.g = 0.6f;
+    color.b = 1.0f;
+    color.a = 1.0f;
+    marker_pub_->publish(
+        MakeVoxelMarkers(centres, res_, world_frame_id_, rostime, color, marker_max_points_));
+  }
+
   if (publish_point_cloud) {
     thread_local pcl::PointCloud<PCLPoint> pcl_cloud;
     pcl_cloud.clear();

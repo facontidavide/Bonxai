@@ -113,6 +113,14 @@ if ( ament_cmake_FOUND )
       ${std_srvs_TARGETS}
     )
 
+    if(BUILD_TESTING)
+      find_package(ament_cmake_gtest REQUIRED)
+      ament_add_gtest(bonxai_markers_test bonxai_ros/test/markers_test.cpp)
+      target_link_libraries(bonxai_markers_test bonxai_map)
+      ament_target_dependencies(bonxai_markers_test rclcpp visualization_msgs geometry_msgs
+        std_msgs builtin_interfaces)
+    endif()
+
     rclcpp_components_register_node(bonxai_server
       PLUGIN "bonxai_server::BonxaiServer"
       EXECUTABLE bonxai_server_node
