@@ -515,7 +515,14 @@ inline VoxelGrid<DataT, Shape>::VoxelGrid(double voxel_size, uint8_t inner_bits,
     : shape_(inner_bits, leaf_bits),
       resolution(voxel_size),
       inv_resolution(1.0 / resolution),
-      leaf_block_allocator_(shape_.LEAF_BITS) {}
+      leaf_block_allocator_(shape_.LEAF_BITS) {
+  // 0, or a subnormal size below about 5.6e-309, gives an infinite inv_resolution, and then
+  // NaN for the point at the origin
+  if (!(voxel_size > 0.0) || !std::isfinite(voxel_size) || !std::isfinite(inv_resolution)) {
+    throw std::runtime_error(
+        "The voxel size of a VoxelGrid must be positive and finite, and so must its inverse");
+  }
+}
 
 template <typename DataT, typename Shape>
 inline CoordT VoxelGrid<DataT, Shape>::posToCoord(double x, double y, double z) const {
