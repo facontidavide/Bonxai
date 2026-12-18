@@ -2,10 +2,13 @@
 
 #include <stdio.h>
 
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <typeinfo>
 
@@ -73,6 +76,14 @@ inline std::string demangle(const char* name) {
 
 }  // namespace details
 
+// "%f" keeps 6 decimals: 0.0123456789 came back as 0.012346 and 1e-7 as 0. 17 digits are
+// enough to read back the same double.
+inline std::string FormatResolution(double resolution) {
+  char buffer[32];
+  std::snprintf(buffer, sizeof(buffer), "%.17g", resolution);
+  return buffer;
+}
+
 template <typename T>
 inline void Write(std::ostream& out, const T& val) {
   static_assert(std::is_trivially_copyable_v<T>, "Must be trivially copyable");
@@ -83,14 +94,13 @@ template <typename DataT, typename Shape>
 inline void Serialize(std::ostream& out, const VoxelGrid<DataT, Shape>& grid) {
   static_assert(std::is_trivially_copyable_v<DataT>, "DataT must be trivially copyable");
 
-  char header[256];
-  std::string type_name = details::demangle(typeid(DataT).name());
+  const std::string type_name = details::demangle(typeid(DataT).name());
 
-  sprintf(
-      header, "Bonxai::VoxelGrid<%s,%d,%d>(%lf)\n", type_name.c_str(), grid.innetBits(),
-      grid.leafBits(), grid.voxelSize());
+  const std::string header =
+      "Bonxai::VoxelGrid<" + type_name + "," + std::to_string(grid.innetBits()) + "," +
+      std::to_string(grid.leafBits()) + ">(" + FormatResolution(grid.voxelSize()) + ")\n";
 
-  out.write(header, std::strlen(header));
+  out.write(header.data(), header.size());
 
   //------------
   Write(out, uint32_t(grid.rootMap().size()));
@@ -122,9 +132,12 @@ inline void Serialize(std::ostream& out, const VoxelGrid<DataT, Shape>& grid) {
 
 template <typename T>
 inline T Read(std::istream& input) {
-  T out;
+  T out{};
   static_assert(std::is_trivially_copyable_v<T>, "Must be trivially copyable");
   input.read(reinterpret_cast<char*>(&out), sizeof(T));
+  if (!input) {
+    throw std::runtime_error("Unexpected end of the stream while deserializing");
+  }
   return out;
 }
 
@@ -133,18 +146,20 @@ inline HeaderInfo GetHeaderInfo(std::string header) {
   if (header.rfind(expected_prefix, 0) != 0) {
     throw std::runtime_error("Header wasn't recognized");
   }
-  int p1 = header.find(",", 18) + 1;
-  auto part_type = header.substr(18, p1 - 18 - 1);
-
-  int p2 = header.find(",", p1 + 1) + 1;
-  auto part_ibits = header.substr(p1, p2 - p1 - 1);
-
-  int p3 = header.find(">", p2) + 1;
-  auto part_lbits = header.substr(p2, p3 - p2 - 1);
-
-  int p4 = header.find("(", p3) + 1;
-  int p5 = header.find(")", p4);
-  auto part_res = header.substr(p4, p5 - p4);
+  // The type name may contain commas (std::array<float, 3>): parse from the end.
+  const size_t p5 = header.rfind(')');
+  const size_t p4 = p5 == std::string::npos ? p5 : header.rfind('(', p5);
+  const size_t p3 = p4 == std::string::npos ? p4 : header.rfind('>', p4);
+  const size_t p2 = p3 == std::string::npos ? p3 : header.rfind(',', p3);
+  const size_t p1 =
+      p2 == std::string::npos || p2 == 0 ? std::string::npos : header.rfind(',', p2 - 1);
+  if (p1 == std::string::npos || p1 <= expected_prefix.size()) {
+    throw std::runtime_error("Header wasn't recognized");
+  }
+  auto part_type = header.substr(expected_prefix.size(), p1 - expected_prefix.size());
+  auto part_ibits = header.substr(p1 + 1, p2 - p1 - 1);
+  auto part_lbits = header.substr(p2 + 1, p3 - p2 - 1);
+  auto part_res = header.substr(p4 + 1, p5 - p4 - 1);
 
   HeaderInfo info;
   info.type_name = part_type;
@@ -160,6 +175,13 @@ inline VoxelGrid<DataT, Shape> Deserialize(std::istream& input, HeaderInfo info)
   std::string type_name = details::demangle(typeid(DataT).name());
   if (type_name != info.type_name) {
     throw std::runtime_error("DataT does not match");
+  }
+
+  // A corrupt header would otherwise reach a shift by 40 bits, or a division by zero.
+  // 7 bits is the most that Grid represents (its dimension is a uint8_t).
+  if (!(info.resolution > 0.0) || !std::isfinite(info.resolution) || info.inner_bits < 1 ||
+      info.inner_bits > 7 || info.leaf_bits < 1 || info.leaf_bits > 7) {
+    throw std::runtime_error("Invalid resolution or inner/leaf bits in the header");
   }
 
   //------------
