@@ -228,11 +228,8 @@ void BonxaiServer::publishAll(const rclcpp::Time& rostime) {
   bonxai_result.clear();
   bonxai_->getOccupiedVoxels(bonxai_result);
 
-  if (bonxai_result.size() <= 1) {
-    RCLCPP_WARN(get_logger(), "Nothing to publish, bonxai is empty");
-    return;
-  }
-
+  // An empty map is published too: after ~/reset, the latched cloud of the old map would
+  // stay in the subscribers otherwise (and a map of one voxel was never published).
   bool publish_point_cloud =
       (latched_topics_ || point_cloud_pub_->get_subscription_count() +
                                   point_cloud_pub_->get_intra_process_subscription_count() >
@@ -254,7 +251,7 @@ void BonxaiServer::publishAll(const rclcpp::Time& rostime) {
     cloud.header.frame_id = world_frame_id_;
     cloud.header.stamp = rostime;
     point_cloud_pub_->publish(cloud);
-    RCLCPP_WARN(get_logger(), "Published occupancy grid with %ld voxels", pcl_cloud.points.size());
+    RCLCPP_DEBUG(get_logger(), "Published occupancy grid with %ld voxels", pcl_cloud.points.size());
   }
 }
 
