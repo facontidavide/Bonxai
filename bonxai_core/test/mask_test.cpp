@@ -226,3 +226,26 @@ TEST(MaskTest, GridMoveAssignment) {
   EXPECT_TRUE(destination.mask().isOn(9));
   EXPECT_EQ(destination.cell(9), 42);
 }
+
+// A Grid on memory that it does not own (the leaves of a VoxelGrid) lost that fact when it
+// was moved, and the new owner freed the pool's memory.
+TEST(MaskTest, GridMoveKeepsTrackOfExternalMemory) {
+  auto* memory = new int[512];
+  {
+    Bonxai::Grid<int> external(3, memory);
+    Bonxai::Grid<int> moved(std::move(external));
+    Bonxai::Grid<int> owning(3);
+    owning = std::move(moved);  // owning's own block is freed, memory is not
+    Bonxai::Grid<int> other(3);
+    Bonxai::Grid<int> owning2(3);
+    owning2 = std::move(other);  // both own: nothing changes
+  }
+  delete[] memory;  // a second delete here is the bug
+  auto* block = new int[512];
+  {
+    Bonxai::Grid<int> owning(3);
+    Bonxai::Grid<int> external(3, block);
+    external = std::move(owning);  // swaps the blocks and who owns them
+  }
+  delete[] block;
+}
