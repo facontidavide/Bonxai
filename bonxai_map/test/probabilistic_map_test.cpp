@@ -1,6 +1,9 @@
 #include "bonxai_map/probabilistic_map.hpp"
 
 #include <gtest/gtest.h>
+#include <unistd.h>
+
+#include <cmath>
 
 #include <unordered_set>
 #include <vector>
@@ -135,4 +138,40 @@ TEST(ProbabilisticMap, MaxRangePointsCarveWithoutHit) {
   EXPECT_EQ(cellLog(map, 10, 0, 0), kMissLog);  // clamped endpoint: one miss
   EXPECT_EQ(cellLog(map, 5, 0, 0), kMissLog);   // along the ray
   EXPECT_EQ(cellLog(map, 20, 0, 0), ProbabilisticMap::UnknownProbability);
+}
+
+// A point that is not finite became the coordinate INT_MIN, and its ray visited billions of cells:
+// the child process is killed by the alarm if that happens again.
+namespace {
+void insertWithTimeout(
+    const Bonxai::Point3D& point, const Bonxai::Point3D& origin, double max_range,
+    size_t expected_occupied = 1) {
+  alarm(10);
+  ProbabilisticMap map(0.1);
+  std::vector<Bonxai::Point3D> points = {{1.05, 1.05, 1.05}, point};
+  map.insertPointCloud(points, origin, max_range);
+  std::vector<CoordT> occupied;
+  map.getOccupiedVoxels(occupied);
+  // the good point is kept, the bad one is dropped
+  std::exit(occupied.size() == expected_occupied ? 0 : 1);
+}
+}  // namespace
+
+TEST(ProbabilisticMapDeathTest, NotFinitePointsAreSkipped) {
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  const double nan = std::nan("");
+  const double inf = INFINITY;
+  const Bonxai::Point3D origin{0.05, 0.05, 0.05};
+  EXPECT_EXIT(insertWithTimeout({nan, 0, 0}, origin, 50.0), ::testing::ExitedWithCode(0), "");
+  EXPECT_EXIT(insertWithTimeout({inf, 0, 0}, origin, 50.0), ::testing::ExitedWithCode(0), "");
+  EXPECT_EXIT(insertWithTimeout({-inf, 0, nan}, origin, inf), ::testing::ExitedWithCode(0), "");
+  // max_range 0 turns every point into a ray, and a point on the origin has no direction
+  EXPECT_EXIT(insertWithTimeout(origin, origin, 0.0, 0), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(ProbabilisticMap, NotFiniteOriginInsertsNothing) {
+  ProbabilisticMap map(0.1);
+  std::vector<Bonxai::Point3D> points = {{1.05, 1.05, 1.05}};
+  map.insertPointCloud(points, Bonxai::Point3D{std::nan(""), 0, 0}, 50.0);
+  EXPECT_EQ(map.grid().activeCellsCount(), 0u);
 }

@@ -187,16 +187,27 @@ template <typename PointT, typename Alloc>
 inline void ProbabilisticMap::insertPointCloud(
     const std::vector<PointT, Alloc>& points, const PointT& origin, double max_range) {
   const auto from = ConvertPoint<Vector3D>(origin);
+  if (!from.allFinite()) {
+    return;
+  }
   const double max_range_sqr = max_range * max_range;
   for (const auto& point : points) {
     const auto to = ConvertPoint<Vector3D>(point);
+    // A NaN or infinite point would be converted to the coordinate INT_MIN, and the ray to it
+    // would visit billions of cells.
+    if (!to.allFinite()) {
+      continue;
+    }
     Vector3D vect(to - from);
     const double squared_norm = vect.squaredNorm();
     // points that exceed the max_range will create a cleaning ray
     if (squared_norm >= max_range_sqr) {
       // The new point will have distance == max_range from origin
       const Vector3D new_point = from + ((vect / std::sqrt(squared_norm)) * max_range);
-      addMissPoint(new_point);
+      // not finite when the point is the origin and max_range is 0
+      if (new_point.allFinite()) {
+        addMissPoint(new_point);
+      }
     } else {
       addHitPoint(to);
     }
