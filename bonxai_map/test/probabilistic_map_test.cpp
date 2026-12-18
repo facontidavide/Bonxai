@@ -4,7 +4,6 @@
 #include <unistd.h>
 
 #include <cmath>
-
 #include <unordered_set>
 #include <vector>
 
@@ -174,4 +173,39 @@ TEST(ProbabilisticMap, NotFiniteOriginInsertsNothing) {
   std::vector<Bonxai::Point3D> points = {{1.05, 1.05, 1.05}};
   map.insertPointCloud(points, Bonxai::Point3D{std::nan(""), 0, 0}, 50.0);
   EXPECT_EQ(map.grid().activeCellsCount(), 0u);
+}
+
+// A finite point or origin whose voxel index does not fit an int32 (here 1e9 m at 0.1 m: index
+// 1e10) went the same way as NaN: float to int overflow, then a ray of billions of cells.
+TEST(ProbabilisticMapDeathTest, PointsBeyondTheIndexRangeAreSkipped) {
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  const Bonxai::Point3D origin{0.05, 0.05, 0.05};
+  EXPECT_EXIT(insertWithTimeout({1e9, 0, 0}, origin, 1e12), ::testing::ExitedWithCode(0), "");
+  EXPECT_EXIT(insertWithTimeout({0, -1e9, 0}, origin, 1e12), ::testing::ExitedWithCode(0), "");
+  // the limit is |x| < 1e9 * resolution = 1e8 m: a hit 5 m inside it is kept, 5 m outside skipped
+  // (the origin is next to it, so the rays stay short; the point at 1.05 becomes a miss ray)
+  EXPECT_EXIT(
+      insertWithTimeout({1e8 - 5, 0, 0}, {1e8 - 10, 0, 0}, 50.0, 1), ::testing::ExitedWithCode(0),
+      "");
+  EXPECT_EXIT(
+      insertWithTimeout({1e8 + 5, 0, 0}, {1e8 - 10, 0, 0}, 50.0, 0), ::testing::ExitedWithCode(0),
+      "");
+  EXPECT_EXIT(
+      insertWithTimeout({0, 0, -1e8 + 5}, {0, 0, -1e8 + 10}, 50.0, 1), ::testing::ExitedWithCode(0),
+      "");
+  EXPECT_EXIT(
+      insertWithTimeout({0, 0, -1e8 - 5}, {0, 0, -1e8 + 10}, 50.0, 0), ::testing::ExitedWithCode(0),
+      "");
+}
+
+TEST(ProbabilisticMap, AnOriginBeyondTheIndexRangeInsertsNothing) {
+  ProbabilisticMap map(0.1);
+  std::vector<Bonxai::Point3D> points = {{1e8 + 1, 0, 0}};
+  map.insertPointCloud(points, Bonxai::Point3D{1e8 + 0.5, 0, 0}, 50.0);
+  EXPECT_EQ(map.grid().activeCellsCount(), 0u);
+  // just inside the limit the same scan is inserted, at the index floor(x / 0.1)
+  points = {{1e8 - 1, 0, 0}};
+  map.insertPointCloud(points, Bonxai::Point3D{1e8 - 1.5, 0, 0}, 50.0);
+  EXPECT_TRUE(map.isOccupied(map.grid().posToCoord(1e8 - 1, 0, 0)));
+  EXPECT_EQ(map.grid().posToCoord(1e8 - 1, 0, 0).x, 999999990);
 }

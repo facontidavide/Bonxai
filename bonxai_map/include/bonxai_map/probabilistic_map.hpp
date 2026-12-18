@@ -187,15 +187,18 @@ template <typename PointT, typename Alloc>
 inline void ProbabilisticMap::insertPointCloud(
     const std::vector<PointT, Alloc>& points, const PointT& origin, double max_range) {
   const auto from = ConvertPoint<Vector3D>(origin);
-  if (!from.allFinite()) {
+  // A voxel index is floor(x / resolution) and must fit an int32. |x| < 1e9 * resolution keeps
+  // it within [-1e9 - 1, 1e9], so the difference of two indices (a ray) fits as well. NaN and
+  // infinity fail the comparison too: they used to become INT_MIN, a ray of billions of cells.
+  const double limit = 1e9 * _grid.voxelSize();
+  const auto in_range = [limit](const Vector3D& v) { return (v.array().abs() < limit).all(); };
+  if (!in_range(from)) {
     return;
   }
   const double max_range_sqr = max_range * max_range;
   for (const auto& point : points) {
     const auto to = ConvertPoint<Vector3D>(point);
-    // A NaN or infinite point would be converted to the coordinate INT_MIN, and the ray to it
-    // would visit billions of cells.
-    if (!to.allFinite()) {
+    if (!in_range(to)) {
       continue;
     }
     Vector3D vect(to - from);
@@ -205,7 +208,7 @@ inline void ProbabilisticMap::insertPointCloud(
       // The new point will have distance == max_range from origin
       const Vector3D new_point = from + ((vect / std::sqrt(squared_norm)) * max_range);
       // not finite when the point is the origin and max_range is 0
-      if (new_point.allFinite()) {
+      if (in_range(new_point)) {
         addMissPoint(new_point);
       }
     } else {
