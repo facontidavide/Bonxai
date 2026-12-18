@@ -598,8 +598,9 @@ TEST(VoxelGridMove, AccessorsDropTheirCacheWhenTheGridMoves) {
 }
 
 TEST(VoxelGrid, AVoxelSizeThatIsNotPositiveAndFiniteIsRejected) {
-  for (double bad : {0.0, -0.1, std::numeric_limits<double>::quiet_NaN(),
-                     std::numeric_limits<double>::infinity()}) {
+  for (double bad :
+       {0.0, -0.1, std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity()}) {
     EXPECT_THROW(Bonxai::VoxelGrid<int> grid(bad), std::runtime_error) << bad;
   }
   EXPECT_NO_THROW(Bonxai::VoxelGrid<int> grid(1e-6));
@@ -621,8 +622,29 @@ TEST(VoxelGrid, AVoxelSizeWhoseInverseIsNotFiniteIsRejected) {
   EXPECT_NO_THROW(Bonxai::VoxelGrid<int> grid(r_min)) << r_min;
   EXPECT_THROW(Bonxai::VoxelGrid<int> grid(below), std::runtime_error) << below;
   EXPECT_THROW(Bonxai::VoxelGrid<int> grid(1e-310), std::runtime_error);
-  EXPECT_THROW(Bonxai::VoxelGrid<int> grid(std::numeric_limits<double>::denorm_min()), std::runtime_error);
+  EXPECT_THROW(
+      Bonxai::VoxelGrid<int> grid(std::numeric_limits<double>::denorm_min()), std::runtime_error);
   EXPECT_NO_THROW(Bonxai::VoxelGrid<int> grid(std::numeric_limits<double>::min()));
   EXPECT_NO_THROW(Bonxai::VoxelGrid<int> grid(std::numeric_limits<double>::max()));
   std::printf("smallest accepted voxel size: %.17g (%a)\n", r_min, r_min);
+}
+
+namespace {
+struct alignas(64) OverAligned {
+  float values[16];
+};
+}  // namespace
+
+// The pooled leaves came from new char[], aligned to 16: a cell type with a bigger alignment
+// was read and written misaligned.
+TEST(VoxelGridAllocatorTest, CellsOfAnOverAlignedTypeAreAligned) {
+  Bonxai::VoxelGrid<OverAligned> grid(0.1);
+  auto accessor = grid.createAccessor();
+  for (int i = 0; i < 2000; ++i) {
+    OverAligned cell{};
+    accessor.setValue({i * 8, 0, 0}, cell);  // one leaf each
+    const OverAligned* p = accessor.value({i * 8, 0, 0});
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(reinterpret_cast<uintptr_t>(p) % alignof(OverAligned), 0u);
+  }
 }
