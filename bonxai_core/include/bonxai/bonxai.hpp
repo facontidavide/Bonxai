@@ -464,7 +464,8 @@ template <typename DataT>
 inline Grid<DataT>::Grid(Grid&& other)
     : dim_(other.dim_),
       size_(other.size_),
-      mask_(std::move(other.mask_)) {
+      mask_(std::move(other.mask_)),
+      external_memory_(other.external_memory_) {
   std::swap(data_, other.data_);
 }
 
@@ -474,6 +475,7 @@ inline Grid<DataT>& Grid<DataT>::operator=(Grid&& other) {
   size_ = other.size_;
   mask_ = std::move(other.mask_);
   std::swap(data_, other.data_);
+  std::swap(external_memory_, other.external_memory_);
   return *this;
 }
 
