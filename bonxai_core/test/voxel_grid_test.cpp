@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <map>
 #include <memory>
 #include <tuple>
@@ -592,4 +593,12 @@ TEST(VoxelGridMove, AccessorsDropTheirCacheWhenTheGridMoves) {
   Bonxai::VoxelGrid<int> c = std::move(b);
   EXPECT_EQ(reader_c.value(coord), nullptr);
   EXPECT_EQ(*c.createConstAccessor().value(coord), 1);
+}
+
+TEST(VoxelGrid, AVoxelSizeThatIsNotPositiveAndFiniteIsRejected) {
+  for (double bad : {0.0, -0.1, std::numeric_limits<double>::quiet_NaN(),
+                     std::numeric_limits<double>::infinity()}) {
+    EXPECT_THROW(Bonxai::VoxelGrid<int> grid(bad), std::runtime_error) << bad;
+  }
+  EXPECT_NO_THROW(Bonxai::VoxelGrid<int> grid(1e-6));
 }
