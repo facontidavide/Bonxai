@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstring>
 #include <sstream>
 #include <vector>
 
@@ -143,11 +144,13 @@ std::string ReadHeaderLine(std::istream& input) {
   return header;
 }
 
-namespace a_namespace_with_a_long_name_to_push_the_header_past_256_bytes_and_then_some_more::and_another_nested_one_that_goes_on_and_on_and_on {
+namespace a_namespace_with_a_long_name_to_push_the_header_past_256_bytes_and_then_some_more::
+    and_another_nested_one_that_goes_on_and_on_and_on {
 struct AStructWhoseNameKeepsGoingAndGoingAndGoingAndGoingAndGoingAndGoingAndGoingAndGoing {
   int value;
 };
-}  // namespace a_namespace_with_a_long_name_to_push_the_header_past_256_bytes_and_then_some_more::and_another_nested_one_that_goes_on_and_on_and_on
+}  // namespace
+   // a_namespace_with_a_long_name_to_push_the_header_past_256_bytes_and_then_some_more::and_another_nested_one_that_goes_on_and_on_and_on
 }  // namespace
 
 // The header is "Bonxai::VoxelGrid<type,inner,leaf>(resolution)": a comma in the type name
@@ -187,7 +190,8 @@ TEST(Serialization, ALongTypeNameFitsTheHeader) {
 TEST(Serialization, AMalformedHeaderThrows) {
   for (const char* header :
        {"", "Bonxai::VoxelGrid<", "Bonxai::VoxelGrid<int>", "Bonxai::VoxelGrid<int,2,3>",
-        "Bonxai::VoxelGrid<int,2,3>(", "Bonxai::VoxelGrid<int,2>(0.1)", "Bonxai::VoxelGrid<,2,3>(0.1)x"}) {
+        "Bonxai::VoxelGrid<int,2,3>(", "Bonxai::VoxelGrid<int,2>(0.1)",
+        "Bonxai::VoxelGrid<,2,3>(0.1)x"}) {
     EXPECT_ANY_THROW(Bonxai::GetHeaderInfo(header)) << header;
   }
 }
@@ -201,5 +205,40 @@ TEST(Serialization, TheResolutionIsReadBackExactly) {
     EXPECT_EQ(info.resolution, resolution);
     auto restored = Bonxai::Deserialize<int>(input, info);
     EXPECT_EQ(restored.voxelSize(), resolution);
+  }
+}
+
+// A stream that ends early used to give a grid anyway, built from uninitialized reads.
+TEST(Serialization, ATruncatedStreamThrows) {
+  Bonxai::VoxelGrid<int> grid(0.1);
+  Fill(grid, MakeSamples());
+  const std::string full = ToString(grid);
+  const size_t header_size = full.find('\n') + 1;
+  for (size_t cut = header_size; cut < full.size(); cut += 5) {
+    std::istringstream input(full.substr(0, cut), std::ios::binary);
+    const auto info = Bonxai::GetHeaderInfo(ReadHeaderLine(input));
+    EXPECT_THROW(Bonxai::Deserialize<int>(input, info), std::runtime_error) << "cut at " << cut;
+  }
+}
+
+TEST(Serialization, ACorruptRootCountThrowsWhenTheStreamEnds) {
+  Bonxai::VoxelGrid<int> grid(0.1);
+  Fill(grid, MakeSamples());
+  std::string bytes = ToString(grid);
+  const uint32_t huge = 0xFFFFFFF0u;
+  std::memcpy(&bytes[bytes.find('\n') + 1], &huge, sizeof(huge));
+  std::istringstream input(bytes, std::ios::binary);
+  const auto info = Bonxai::GetHeaderInfo(ReadHeaderLine(input));
+  EXPECT_THROW(Bonxai::Deserialize<int>(input, info), std::runtime_error);
+}
+
+TEST(Serialization, ACorruptHeaderThrows) {
+  for (const char* header :
+       {"Bonxai::VoxelGrid<int,40,3>(0.1)", "Bonxai::VoxelGrid<int,2,300>(0.1)",
+        "Bonxai::VoxelGrid<int,0,3>(0.1)", "Bonxai::VoxelGrid<int,2,8>(0.1)",
+        "Bonxai::VoxelGrid<int,2,3>(0)", "Bonxai::VoxelGrid<int,2,3>(-1)",
+        "Bonxai::VoxelGrid<int,2,3>(nan)", "Bonxai::VoxelGrid<int,2,3>(inf)"}) {
+    std::istringstream input(std::string(16, '\0'), std::ios::binary);
+    EXPECT_ANY_THROW(Bonxai::Deserialize<int>(input, Bonxai::GetHeaderInfo(header))) << header;
   }
 }

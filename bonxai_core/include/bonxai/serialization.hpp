@@ -2,12 +2,13 @@
 
 #include <stdio.h>
 
+#include <cmath>
 #include <cstring>
 #include <exception>
-#include <stdexcept>
-#include <string>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <typeinfo>
 
@@ -95,10 +96,9 @@ inline void Serialize(std::ostream& out, const VoxelGrid<DataT, Shape>& grid) {
 
   const std::string type_name = details::demangle(typeid(DataT).name());
 
-  const std::string header = "Bonxai::VoxelGrid<" + type_name + "," +
-                             std::to_string(grid.innetBits()) + "," +
-                             std::to_string(grid.leafBits()) + ">(" +
-                             FormatResolution(grid.voxelSize()) + ")\n";
+  const std::string header =
+      "Bonxai::VoxelGrid<" + type_name + "," + std::to_string(grid.innetBits()) + "," +
+      std::to_string(grid.leafBits()) + ">(" + FormatResolution(grid.voxelSize()) + ")\n";
 
   out.write(header.data(), header.size());
 
@@ -132,9 +132,12 @@ inline void Serialize(std::ostream& out, const VoxelGrid<DataT, Shape>& grid) {
 
 template <typename T>
 inline T Read(std::istream& input) {
-  T out;
+  T out{};
   static_assert(std::is_trivially_copyable_v<T>, "Must be trivially copyable");
   input.read(reinterpret_cast<char*>(&out), sizeof(T));
+  if (!input) {
+    throw std::runtime_error("Unexpected end of the stream while deserializing");
+  }
   return out;
 }
 
@@ -148,7 +151,8 @@ inline HeaderInfo GetHeaderInfo(std::string header) {
   const size_t p4 = p5 == std::string::npos ? p5 : header.rfind('(', p5);
   const size_t p3 = p4 == std::string::npos ? p4 : header.rfind('>', p4);
   const size_t p2 = p3 == std::string::npos ? p3 : header.rfind(',', p3);
-  const size_t p1 = p2 == std::string::npos || p2 == 0 ? std::string::npos : header.rfind(',', p2 - 1);
+  const size_t p1 =
+      p2 == std::string::npos || p2 == 0 ? std::string::npos : header.rfind(',', p2 - 1);
   if (p1 == std::string::npos || p1 <= expected_prefix.size()) {
     throw std::runtime_error("Header wasn't recognized");
   }
@@ -171,6 +175,13 @@ inline VoxelGrid<DataT, Shape> Deserialize(std::istream& input, HeaderInfo info)
   std::string type_name = details::demangle(typeid(DataT).name());
   if (type_name != info.type_name) {
     throw std::runtime_error("DataT does not match");
+  }
+
+  // A corrupt header would otherwise reach a shift by 40 bits, or a division by zero.
+  // 7 bits is the most that Grid represents (its dimension is a uint8_t).
+  if (!(info.resolution > 0.0) || !std::isfinite(info.resolution) || info.inner_bits < 1 ||
+      info.inner_bits > 7 || info.leaf_bits < 1 || info.leaf_bits > 7) {
+    throw std::runtime_error("Invalid resolution or inner/leaf bits in the header");
   }
 
   //------------
