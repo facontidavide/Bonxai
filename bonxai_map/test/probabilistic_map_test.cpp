@@ -136,3 +136,30 @@ TEST(ProbabilisticMap, MaxRangePointsCarveWithoutHit) {
   EXPECT_EQ(cellLog(map, 5, 0, 0), kMissLog);   // along the ray
   EXPECT_EQ(cellLog(map, 20, 0, 0), ProbabilisticMap::UnknownProbability);
 }
+
+// getOccupiedVoxels returned the corner of each voxel, which posToCoord maps to the
+// neighbouring voxel for some resolutions; the ROS topic that carries them is called "centers".
+TEST(ProbabilisticMap, OccupiedVoxelPointsAreTheVoxelCentres) {
+  for (double resolution : {0.05, 0.1, 0.2}) {
+    ProbabilisticMap map(resolution);
+    std::vector<Bonxai::Point3D> hits;
+    for (int i = -300; i < 300; ++i) {
+      hits.push_back({i * 0.0731, -i * 0.0517, i * 0.0113});
+    }
+    for (int scan = 0; scan < 3; ++scan) {
+      map.insertPointCloud(hits, Bonxai::Point3D{0.0, 0.0, 0.0}, 100.0);
+    }
+    std::vector<CoordT> coords;
+    map.getOccupiedVoxels(coords);
+    std::vector<Bonxai::Point3D> points;
+    map.getOccupiedVoxels(points);
+    ASSERT_EQ(coords.size(), points.size());
+    ASSERT_FALSE(coords.empty());
+    for (size_t i = 0; i < coords.size(); ++i) {
+      EXPECT_EQ(map.grid().posToCoord(points[i]), coords[i]);
+      EXPECT_NEAR(points[i].x, (coords[i].x + 0.5) * resolution, 1e-9);
+      EXPECT_NEAR(points[i].y, (coords[i].y + 0.5) * resolution, 1e-9);
+      EXPECT_NEAR(points[i].z, (coords[i].z + 0.5) * resolution, 1e-9);
+    }
+  }
+}
