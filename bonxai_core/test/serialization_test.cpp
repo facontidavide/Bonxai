@@ -191,3 +191,15 @@ TEST(Serialization, AMalformedHeaderThrows) {
     EXPECT_ANY_THROW(Bonxai::GetHeaderInfo(header)) << header;
   }
 }
+
+// The resolution was written with 6 decimals.
+TEST(Serialization, TheResolutionIsReadBackExactly) {
+  for (double resolution : {0.05, 0.1, 0.0123456789, 1.0 / 3.0, 1e-7, 12345.6789012345}) {
+    Bonxai::VoxelGrid<int> grid(resolution);
+    std::istringstream input(ToString(grid), std::ios::binary);
+    const auto info = Bonxai::GetHeaderInfo(ReadHeaderLine(input));
+    EXPECT_EQ(info.resolution, resolution);
+    auto restored = Bonxai::Deserialize<int>(input, info);
+    EXPECT_EQ(restored.voxelSize(), resolution);
+  }
+}

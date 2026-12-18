@@ -75,6 +75,14 @@ inline std::string demangle(const char* name) {
 
 }  // namespace details
 
+// "%f" keeps 6 decimals: 0.0123456789 came back as 0.012346 and 1e-7 as 0. 17 digits are
+// enough to read back the same double.
+inline std::string FormatResolution(double resolution) {
+  char buffer[32];
+  std::snprintf(buffer, sizeof(buffer), "%.17g", resolution);
+  return buffer;
+}
+
 template <typename T>
 inline void Write(std::ostream& out, const T& val) {
   static_assert(std::is_trivially_copyable_v<T>, "Must be trivially copyable");
@@ -90,7 +98,7 @@ inline void Serialize(std::ostream& out, const VoxelGrid<DataT, Shape>& grid) {
   const std::string header = "Bonxai::VoxelGrid<" + type_name + "," +
                              std::to_string(grid.innetBits()) + "," +
                              std::to_string(grid.leafBits()) + ">(" +
-                             std::to_string(grid.voxelSize()) + ")\n";
+                             FormatResolution(grid.voxelSize()) + ")\n";
 
   out.write(header.data(), header.size());
 
