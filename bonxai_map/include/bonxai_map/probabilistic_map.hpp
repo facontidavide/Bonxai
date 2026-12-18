@@ -165,9 +165,12 @@ class ProbabilisticMap {
     thread_local std::vector<Bonxai::CoordT> coords;
     coords.clear();
     getOccupiedVoxels(coords);
+    // the centre of the voxel: its corner is on the border of the cell, where the rounding of
+    // posToCoord sends about one point in ten to the neighbouring cell
+    const double half = 0.5 * _grid.voxelSize();
     for (const auto& coord : coords) {
       const auto p = _grid.coordToPos(coord);
-      points.emplace_back(p.x, p.y, p.z);
+      points.emplace_back(p.x + half, p.y + half, p.z + half);
     }
   }
 
