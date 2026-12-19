@@ -236,15 +236,15 @@ inline void RayIterator(const CoordT& key_origin, const CoordT& key_end, const F
     // update errors
     error = error + delta;
     // manual loop unrolling
-    if ((error.x << 1) >= max) {
+    if (2 * error.x >= max) {
       coord.x += step.x;
       error.x -= max;
     }
-    if ((error.y << 1) >= max) {
+    if (2 * error.y >= max) {
       coord.y += step.y;
       error.y -= max;
     }
-    if ((error.z << 1) >= max) {
+    if (2 * error.z >= max) {
       coord.z += step.z;
       error.z -= max;
     }
