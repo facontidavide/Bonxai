@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -177,5 +178,75 @@ TEST(ProbabilisticMap, OccupiedVoxelPointsAreTheVoxelCentres) {
       EXPECT_NEAR(points[i].y, (coords[i].y + 0.5) * resolution, 1e-9);
       EXPECT_NEAR(points[i].z, (coords[i].z + 0.5) * resolution, 1e-9);
     }
+  }
+}
+
+// The rays are marked in a scratch mask and applied afterwards: compare with the definition,
+// one update per scan and touched cell, a hit before a miss.
+TEST(ProbabilisticMap, EveryTouchedCellGetsOneUpdatePerScan) {
+  using Mode = ProbabilisticMap::Options::RayMode;
+  uint32_t seed = 1;
+  auto random = [&seed](double range) {
+    seed = seed * 1664525u + 1013904223u;
+    return (double(seed >> 8) / double(1 << 24) * 2.0 - 1.0) * range;
+  };
+  for (Mode mode : {Mode::Exact, Mode::Approximate}) {
+    const double resolution = 0.1;
+    const double max_range = 6.0;
+    ProbabilisticMap map(resolution);
+    auto options = map.options();
+    options.ray_mode = mode;
+    map.setOptions(options);
+    std::unordered_map<CoordT, int32_t> expected;
+
+    for (int scan = 0; scan < 12; ++scan) {
+      const Eigen::Vector3d origin(random(3.0), random(3.0), random(1.0));
+      std::vector<Eigen::Vector3d> points;
+      for (int i = 0; i < 300; ++i) {
+        points.emplace_back(random(7.0), random(7.0), random(2.0));  // some beyond max_range
+      }
+      map.insertPointCloud(points, origin, max_range);
+
+      CellSet hits, misses;
+      for (const auto& p : points) {
+        const Eigen::Vector3d ray = p - origin;
+        const bool hit = ray.squaredNorm() < max_range * max_range;
+        const Eigen::Vector3d end = hit ? p : origin + ray / ray.norm() * max_range;
+        (hit ? hits : misses).insert(map.grid().posToCoord(end));
+      }
+      const CoordT from = map.grid().posToCoord(origin);
+      CellSet ends = hits;
+      ends.insert(misses.begin(), misses.end());
+      auto visit = [&misses](const CoordT& coord) {
+        misses.insert(coord);
+        return true;
+      };
+      for (const auto& end : ends) {
+        if (mode == Mode::Exact) {
+          Bonxai::ExactRayIterator(origin, from, end, resolution, visit);
+        } else {
+          Bonxai::RayIterator(from, end, visit);
+        }
+      }
+      for (const auto& coord : hits) {
+        misses.erase(coord);
+        auto& log = expected.try_emplace(coord, map.UnknownProbability).first->second;
+        log = std::min(log + kHitLog, kDefaults.clamp_max_log);
+      }
+      for (const auto& coord : misses) {
+        auto& log = expected.try_emplace(coord, map.UnknownProbability).first->second;
+        log = std::max(log + kMissLog, kDefaults.clamp_min_log);
+      }
+    }
+
+    size_t cells = 0;
+    map.grid().forEachCell([&](ProbabilisticMap::CellT& cell, const CoordT& coord) {
+      ++cells;
+      EXPECT_EQ(cell.flags, ProbabilisticMap::CellT::kUnseen);
+      const auto it = expected.find(coord);
+      ASSERT_NE(it, expected.end());
+      EXPECT_EQ(cell.probability_log, it->second);
+    });
+    EXPECT_EQ(cells, expected.size());
   }
 }

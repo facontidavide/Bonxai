@@ -182,8 +182,6 @@ class ProbabilisticMap {
   // the free-space carving rays. Cell pointers stay valid for the whole scan
   // (leaf blocks never move once allocated), so the update pass needs no lookups.
   std::vector<std::pair<CoordT, CellT*>> _ray_targets;
-  // non-endpoint voxels traversed by the rays of the current scan
-  std::vector<CellT*> _traversed_cells;
 
   mutable Bonxai::VoxelGrid<CellT>::Accessor _accessor;
 };
