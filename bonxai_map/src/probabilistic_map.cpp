@@ -10,7 +10,6 @@ ProbabilisticMap::ProbabilisticMap(ProbabilisticMap&& other)
     : _grid(std::move(other._grid)),
       _options(other._options),
       _ray_targets(std::move(other._ray_targets)),
-      _traversed_cells(std::move(other._traversed_cells)),
       _accessor(_grid.createAccessor()) {}
 
 VoxelGrid<ProbabilisticMap::CellT>& ProbabilisticMap::grid() {
@@ -76,8 +75,6 @@ bool ProbabilisticMap::isFree(const CoordT& coord) const {
 }
 
 void Bonxai::ProbabilisticMap::updateFreeCells(const Vector3D& origin) {
-  auto accessor = _grid.createAccessor();
-
   const auto options = _options;
   auto applyHit = [&options](CellT* cell) {
     cell->probability_log =
@@ -88,16 +85,19 @@ void Bonxai::ProbabilisticMap::updateFreeCells(const Vector3D& origin) {
         std::max(cell->probability_log + options.prob_miss_log, options.clamp_min_log);
   };
 
-  // Mark the voxels traversed by the rays. Every endpoint was already flagged
-  // before carving started, so a cell still kUnseen cannot be one, and its miss
-  // can be applied here while the cache line is hot.
-  auto visitFreeCell = [this, &accessor, &applyMiss](const CoordT& coord) {
-    CellT* cell = accessor.value(coord, true);
-    if (cell->flags == CellT::kUnseen) {
-      cell->flags = CellT::kFree;
-      applyMiss(cell);
-      _traversed_cells.push_back(cell);
+  // Mark the voxels traversed by the rays, one bit each. Most steps visit a voxel that another
+  // ray of this scan already visited: they set again a bit in the 64 bytes of a leaf, instead
+  // of reading a cell in its 2 KB.
+  CoordMap<Mask> traversed;  // one mask per root of the grid, its bits grouped by leaf
+  Mask* mask = nullptr;
+  CoordT mask_key;
+  auto visitFreeCell = [this, &traversed, &mask, &mask_key](const CoordT& coord) {
+    const CoordT key = _grid.getRootKey(coord);
+    if (!mask || key != mask_key) {
+      mask = &traversed.try_emplace(key, _grid.innetBits() + _grid.leafBits()).first->second;
+      mask_key = key;
     }
+    mask->setOn(_grid.getInnerIndex(coord) << (3 * _grid.leafBits()) | _grid.getLeafIndex(coord));
     return true;
   };
 
@@ -113,7 +113,36 @@ void Bonxai::ProbabilisticMap::updateFreeCells(const Vector3D& origin) {
     }
   }
 
-  // apply exactly one probability update per touched cell and clear its flag
+  // Apply exactly one probability update per touched cell. Every endpoint is flagged, so a
+  // traversed cell still kUnseen is not one.
+  auto accessor = _grid.createAccessor();
+  const uint32_t leaf_bits = _grid.leafBits();
+  const uint32_t inner_bits = _grid.innetBits();
+  const uint32_t inner_mask = (uint32_t(1) << inner_bits) - 1;
+  const uint32_t leaf_size = uint32_t(1) << (3 * leaf_bits);
+  for (const auto& [key, marks] : traversed) {
+    VoxelGrid<CellT>::LeafGrid* leaf = nullptr;
+    uint32_t leaf_index = 0;
+    for (auto it = marks.beginOn(); it; ++it) {
+      const uint32_t i = (*it) >> (3 * leaf_bits);
+      if (!leaf || i != leaf_index) {
+        leaf = accessor.getLeafGrid(
+            {key.x | int32_t((i & inner_mask) << leaf_bits),
+             key.y | int32_t(((i >> inner_bits) & inner_mask) << leaf_bits),
+             key.z | int32_t((i >> (2 * inner_bits)) << leaf_bits)},
+            true);
+        leaf_index = i;
+      }
+      const uint32_t cell_index = (*it) & (leaf_size - 1);
+      CellT& cell = leaf->cell(cell_index);
+      if (!leaf->mask().setOn(cell_index)) {
+        cell = {};
+      }
+      if (cell.flags == CellT::kUnseen) {
+        applyMiss(&cell);
+      }
+    }
+  }
   for (const auto& [coord, cell] : _ray_targets) {
     if (cell->flags == CellT::kHit) {
       applyHit(cell);
@@ -123,12 +152,6 @@ void Bonxai::ProbabilisticMap::updateFreeCells(const Vector3D& origin) {
     cell->flags = CellT::kUnseen;
   }
   _ray_targets.clear();
-
-  // probability already applied during the traversal; only reset the flag
-  for (CellT* cell : _traversed_cells) {
-    cell->flags = CellT::kUnseen;
-  }
-  _traversed_cells.clear();
 }
 
 void ProbabilisticMap::getOccupiedVoxels(std::vector<CoordT>& coords) {
